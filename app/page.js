@@ -7,158 +7,26 @@ import { RevenueChart } from "@/components/RevenueChart";
 import { NewMemberForm } from "@/components/NewMemberForm";
 import { MonthlyPaymentForm } from "@/components/MonthlyPaymentForm";
 import { MembersTable } from "@/components/MembersTable";
-import { MonthlyHistoryTable } from "@/components/MonthlyHistoryTable";
 import { RecentPaymentsTable } from "@/components/RecentPaymentsTable";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { 
+  getMembers, 
+  getPayments, 
+  insertMember, 
+  updateMemberDetails, 
+  deleteMemberRecord, 
+  processMonthlyPayment,
+  updatePaymentRecord,
+  deletePaymentRecord
+} from "@/lib/db";
+import { calculateExpirationDate, getBillingMonthString } from "@/lib/utils";
 
-const initialMembers = [
-  {
-    id: 1,
-    name: "Yassine El Amrani",
-    phone: "+212 612-345678",
-    location: "Casablanca",
-    price: 300,
-    paymentDate: "2026-07-05",
-    expirationDate: "2026-08-05",
-    status: "Active",
-  },
-  {
-    id: 2,
-    name: "Amina Mansouri",
-    phone: "+212 623-456789",
-    location: "Rabat",
-    price: 250,
-    paymentDate: "2026-07-02",
-    expirationDate: "2026-08-02",
-    status: "Active",
-  },
-  {
-    id: 3,
-    name: "Khalid Benjelloun",
-    phone: "+212 634-567890",
-    location: "Marrakech",
-    price: 400,
-    paymentDate: "2026-05-28",
-    expirationDate: "2026-06-28",
-    status: "Unpaid",
-  },
-  {
-    id: 4,
-    name: "Fatim-Zahra Alaoui",
-    phone: "+212 645-678901",
-    location: "Fez",
-    price: 200,
-    paymentDate: "2026-07-04",
-    expirationDate: "2026-08-04",
-    status: "Active",
-  },
-  {
-    id: 5,
-    name: "Mourad Belkhayat",
-    phone: "+212 656-789012",
-    location: "Tangier",
-    price: 350,
-    paymentDate: "2026-07-06",
-    expirationDate: "2026-08-06",
-    status: "Active",
-  },
-  {
-    id: 6,
-    name: "Sofia Naciri",
-    phone: "+212 667-890123",
-    location: "Agadir",
-    price: 250,
-    paymentDate: "2026-06-10",
-    expirationDate: "2026-07-10",
-    status: "Unpaid",
-  },
-  {
-    id: 7,
-    name: "Reda Berrada",
-    phone: "+212 678-901234",
-    location: "Casablanca",
-    price: 300,
-    paymentDate: "2026-07-01",
-    expirationDate: "2026-08-01",
-    status: "Active",
-  },
-  {
-    id: 8,
-    name: "Layla Tazi",
-    phone: "+212 689-012345",
-    location: "Rabat",
-    price: 400,
-    paymentDate: "2026-07-07",
-    expirationDate: "2026-08-07",
-    status: "Active",
-  },
-  {
-    id: 9,
-    name: "Hamza Chraibi",
-    phone: "+212 690-123456",
-    location: "Oujda",
-    price: 200,
-    paymentDate: "2026-05-20",
-    expirationDate: "2026-06-20",
-    status: "Unpaid",
-  },
-  {
-    id: 10,
-    name: "Oumaima Fahmi",
-    phone: "+212 601-234567",
-    location: "Kenitra",
-    price: 300,
-    paymentDate: "2026-07-03",
-    expirationDate: "2026-08-03",
-    status: "Active",
-  },
-];
+const initialMembers = [];
 
-const initialPayments = [
-  {
-    id: "TXN-3825",
-    memberName: "Layla Tazi",
-    paymentDate: "2026-07-07",
-    amount: 400,
-    month: "July 2026",
-    status: "Cleared",
-  },
-  {
-    id: "TXN-3824",
-    memberName: "Mourad Belkhayat",
-    paymentDate: "2026-07-06",
-    amount: 350,
-    month: "July 2026",
-    status: "Cleared",
-  },
-  {
-    id: "TXN-3823",
-    memberName: "Yassine El Amrani",
-    paymentDate: "2026-07-05",
-    amount: 300,
-    month: "July 2026",
-    status: "Cleared",
-  },
-  {
-    id: "TXN-3822",
-    memberName: "Fatim-Zahra Alaoui",
-    paymentDate: "2026-07-04",
-    amount: 200,
-    month: "July 2026",
-    status: "Cleared",
-  },
-  {
-    id: "TXN-3821",
-    memberName: "Oumaima Fahmi",
-    paymentDate: "2026-07-03",
-    amount: 300,
-    month: "July 2026",
-    status: "Cleared",
-  },
-];
+const initialPayments = [];
 
 export default function Home() {
   const [members, setMembers] = React.useState(initialMembers);
@@ -166,22 +34,60 @@ export default function Home() {
   const [searchQuery, setSearchQuery] = React.useState("");
   const [editingMember, setEditingMember] = React.useState(null);
 
+  // Connection/offline fallback states
+  const [isLoading, setIsLoading] = React.useState(true);
+  const [dbError, setDbError] = React.useState(null);
+
+  // Operational notification alerts
+  const [notifications, setNotifications] = React.useState([
+    { id: 1, message: "Operational Terminal Initialized.", time: "Just now", read: false }
+  ]);
+  const [isNotifOpen, setIsNotifOpen] = React.useState(false);
+
+  const addNotification = React.useCallback((message) => {
+    const timeString = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    setNotifications((prev) => [
+      { id: Date.now(), message, time: timeString, read: false },
+      ...prev
+    ]);
+  }, []);
+
   // References for smooth scrolling
   const registerFormRef = React.useRef(null);
   const paymentFormRef = React.useRef(null);
 
-  // Helper: calculate expiration date (+1 month from date string)
-  const calculateExpirationDate = (dateString) => {
-    const date = new Date(dateString);
-    date.setMonth(date.getMonth() + 1);
-    return date.toISOString().split("T")[0];
-  };
+  // Refresh data from Supabase
+  const refreshData = React.useCallback(async () => {
+    try {
+      setIsLoading(true);
+      const membersData = await getMembers();
+      const paymentsData = await getPayments();
 
-  // Helper: get month string (e.g. "July 2026")
-  const getBillingMonthString = (dateString) => {
-    const date = new Date(dateString);
-    return date.toLocaleString("en-US", { month: "long", year: "numeric" });
-  };
+      const formattedMembers = membersData.map((m) => ({
+        id: m.id,
+        name: m.name,
+        phone: m.phone,
+        location: m.location,
+        price: Number(m.price),
+        paymentDate: m.payment_date,
+        expirationDate: m.expiration_date,
+        status: m.status,
+      }));
+
+      setMembers(formattedMembers);
+      setPayments(paymentsData);
+      setDbError(null);
+    } catch (err) {
+      console.warn("Supabase fetch failed, fallback to local mock state:", err.message);
+      setDbError("Database offline. Displaying local mock files.");
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    refreshData();
+  }, [refreshData]);
 
   // Filter members list based on query
   const filteredMembers = React.useMemo(() => {
@@ -195,80 +101,105 @@ export default function Home() {
   }, [members, searchQuery]);
 
   // Handle save member (Add or Edit)
-  const handleSaveMember = (memberData) => {
-    if (editingMember) {
-      // Edit mode
-      setMembers((prev) =>
-        prev.map((m) =>
-          m.id === editingMember.id
-            ? {
-                ...m,
-                ...memberData,
-                // Recalculate expiration date relative to updated paymentDate
-                expirationDate: calculateExpirationDate(memberData.paymentDate),
-              }
-            : m
-        )
-      );
+  const handleSaveMember = async (memberData) => {
+    try {
+      if (editingMember) {
+        await updateMemberDetails(editingMember.id, memberData);
+        addNotification(`Updated member: ${memberData.name}`);
+      } else {
+        await insertMember(memberData);
+        addNotification(`Registered member: ${memberData.name}`);
+      }
       setEditingMember(null);
-    } else {
-      // Add mode - defaults to Active since they register with payment date
-      const newId = Date.now();
-      const expirationDate = calculateExpirationDate(memberData.paymentDate);
-      const newMember = {
-        id: newId,
-        ...memberData,
-        expirationDate,
-        status: "Active",
-      };
+      await refreshData();
+    } catch (err) {
+      console.warn("Supabase write failed, syncing locally:", err);
+      // Fallback local update
+      if (editingMember) {
+        setMembers((prev) =>
+          prev.map((m) =>
+            m.id === editingMember.id
+              ? {
+                  ...m,
+                  ...memberData,
+                  expirationDate: calculateExpirationDate(memberData.paymentDate),
+                }
+              : m
+          )
+        );
+        setEditingMember(null);
+        addNotification(`Updated member (Offline): ${memberData.name}`);
+      } else {
+        const newId = Date.now();
+        const expirationDate = calculateExpirationDate(memberData.paymentDate);
+        const newMember = {
+          id: newId,
+          ...memberData,
+          expirationDate,
+          status: "Active",
+        };
+        setMembers((prev) => [newMember, ...prev]);
 
-      setMembers((prev) => [newMember, ...prev]);
-
-      // Add to recent payments ledger
-      const newPayment = {
-        id: `TXN-${Math.floor(1000 + Math.random() * 9000)}`,
-        memberName: memberData.name,
-        paymentDate: memberData.paymentDate,
-        amount: memberData.price,
-        month: getBillingMonthString(memberData.paymentDate),
-        status: "Cleared",
-      };
-      setPayments((prev) => [newPayment, ...prev]);
+        // Add to recent payments ledger
+        const newPayment = {
+          id: `TXN-${Math.floor(1000 + Math.random() * 9000)}`,
+          memberName: memberData.name,
+          paymentDate: memberData.paymentDate,
+          amount: memberData.price,
+          month: getBillingMonthString(memberData.paymentDate),
+          status: "Cleared",
+        };
+        setPayments((prev) => [newPayment, ...prev]);
+        addNotification(`Registered member (Offline): ${memberData.name}`);
+      }
     }
   };
 
   // Handle confirm monthly payment
-  const handleConfirmPayment = (paymentDetails) => {
-    const targetMember = members.find((m) => m.id === paymentDetails.memberId);
-    if (!targetMember) return;
+  const handleConfirmPayment = async (paymentDetails) => {
+    try {
+      await processMonthlyPayment(
+        paymentDetails.memberId,
+        paymentDetails.paymentDate,
+        paymentDetails.amount
+      );
+      addNotification(`Processed payment: ${paymentDetails.amount} DH`);
+      await refreshData();
+    } catch (err) {
+      console.warn("Supabase payment processing failed, syncing locally:", err);
+      // Fallback local update
+      const targetMember = members.find((m) => m.id === paymentDetails.memberId);
+      if (!targetMember) return;
 
-    const expirationDate = calculateExpirationDate(paymentDetails.paymentDate);
+      const expirationDate = calculateExpirationDate(paymentDetails.paymentDate);
 
-    // Update member details
-    setMembers((prev) =>
-      prev.map((m) =>
-        m.id === paymentDetails.memberId
-          ? {
-              ...m,
-              status: "Active",
-              paymentDate: paymentDetails.paymentDate,
-              expirationDate,
-              price: paymentDetails.amount, // update price to match amount paid
-            }
-          : m
-      )
-    );
+      // Update member details
+      setMembers((prev) =>
+        prev.map((m) =>
+          m.id === paymentDetails.memberId
+            ? {
+                ...m,
+                status: "Active",
+                paymentDate: paymentDetails.paymentDate,
+                expirationDate,
+                price: paymentDetails.amount,
+              }
+            : m
+        )
+      );
 
-    // Log payment transaction
-    const newTxn = {
-      id: `TXN-${Math.floor(1000 + Math.random() * 9000)}`,
-      memberName: targetMember.name,
-      paymentDate: paymentDetails.paymentDate,
-      amount: paymentDetails.amount,
-      month: getBillingMonthString(paymentDetails.paymentDate),
-      status: "Cleared",
-    };
-    setPayments((prev) => [newTxn, ...prev]);
+      // Log payment transaction
+      const newTxn = {
+        id: `TXN-${Math.floor(1000 + Math.random() * 9000)}`,
+        memberName: targetMember.name,
+        paymentDate: paymentDetails.paymentDate,
+        amount: paymentDetails.amount,
+        month: getBillingMonthString(paymentDetails.paymentDate),
+        status: "Cleared",
+      };
+      setPayments((prev) => [newTxn, ...prev]);
+      addNotification(`Processed payment (Offline): ${paymentDetails.amount} DH`);
+    }
   };
 
   // Trigger edit profile & scroll to card
@@ -278,10 +209,24 @@ export default function Home() {
   };
 
   // Delete member file
-  const handleDeleteMember = (id) => {
-    setMembers((prev) => prev.filter((m) => m.id !== id));
-    if (editingMember && editingMember.id === id) {
-      setEditingMember(null);
+  const handleDeleteMember = async (id) => {
+    try {
+      const target = members.find(m => m.id === id);
+      const name = target ? target.name : "Member";
+      await deleteMemberRecord(id);
+      if (editingMember && editingMember.id === id) {
+        setEditingMember(null);
+      }
+      addNotification(`Deleted member: ${name}`);
+      await refreshData();
+    } catch (err) {
+      console.warn("Supabase deletion failed, syncing locally:", err);
+      // Fallback local delete
+      setMembers((prev) => prev.filter((m) => m.id !== id));
+      if (editingMember && editingMember.id === id) {
+        setEditingMember(null);
+      }
+      addNotification("Deleted member (Offline).");
     }
   };
 
@@ -292,17 +237,55 @@ export default function Home() {
 
   // Trigger quick payment scroll
   const handlePaymentTrigger = (memberId) => {
-    // Scroll to payment form and focus selector
     paymentFormRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-    
-    // Find the select element and trigger value select
     const selectEl = document.getElementById("pay-member");
     if (selectEl) {
       selectEl.value = memberId.toString();
-      // Dispatch change event to trigger select useEffect
       selectEl.dispatchEvent(new Event("change", { bubbles: true }));
     }
   };
+
+  // Handle edit payment transaction
+  const handleEditPayment = async (id, paymentDetails) => {
+    try {
+      await updatePaymentRecord(id, paymentDetails);
+      addNotification(`Updated payment transaction: ${paymentDetails.amount} DH`);
+      await refreshData();
+    } catch (err) {
+      console.warn("Supabase payment update failed, fallback to local state:", err);
+      // Fallback local update
+      setPayments((prev) =>
+        prev.map((p) =>
+          p.id === id
+            ? {
+                ...p,
+                paymentDate: paymentDetails.paymentDate,
+                amount: paymentDetails.amount,
+                month: getBillingMonthString(paymentDetails.paymentDate),
+                status: paymentDetails.status,
+              }
+            : p
+        )
+      );
+      addNotification(`Updated payment transaction (Offline): ${paymentDetails.amount} DH`);
+    }
+  };
+
+  // Handle delete payment transaction
+  const handleDeletePayment = async (id) => {
+    try {
+      await deletePaymentRecord(id);
+      addNotification("Deleted payment transaction log.");
+      await refreshData();
+    } catch (err) {
+      console.warn("Supabase payment deletion failed, fallback to local state:", err);
+      // Fallback local delete
+      setPayments((prev) => prev.filter((p) => p.id !== id));
+      addNotification("Deleted payment transaction log (Offline).");
+    }
+  };
+
+  const unreadCount = notifications.filter((n) => !n.read).length;
 
   return (
     <div className="flex-1 flex flex-col min-h-screen bg-background/50">
@@ -316,41 +299,83 @@ export default function Home() {
             <span className="font-bold text-lg tracking-tight text-foreground">
               Atlas<span className="text-primary">Gym</span>
             </span>
-            <span className="hidden sm:inline-block ml-3 px-2 py-0.5 text-[10px] font-semibold text-primary bg-primary/10 rounded-full border border-primary/20">
-              Operations Center
-            </span>
           </div>
         </div>
 
         <div className="flex items-center gap-4">
-          <TooltipProvider>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="outline"
-                  size="icon"
-                  className="relative rounded-full h-9 w-9 border-border bg-background hover:bg-muted/50"
-                >
-                  <Bell className="h-4.5 w-4.5 text-muted-foreground" />
-                  <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-primary ring-2 ring-card" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>
-                <p>Notifications</p>
-              </TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
+          {/* Notifications Trigger & Dropdown */}
+          <div className="relative">
+            <TooltipProvider>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    onClick={() => {
+                      setIsNotifOpen(!isNotifOpen);
+                      // Clear unread count when opened
+                      setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+                    }}
+                    variant="outline"
+                    size="icon"
+                    className="relative rounded-full h-9 w-9 border-border bg-background hover:bg-muted/50"
+                  >
+                    <Bell className="h-4.5 w-4.5 text-muted-foreground" />
+                    {unreadCount > 0 && (
+                      <span className="absolute -top-1 -right-1 h-4 w-4 bg-primary text-[8px] font-bold text-primary-foreground flex items-center justify-center rounded-full ring-2 ring-card animate-pulse">
+                        {unreadCount}
+                      </span>
+                    )}
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>
+                  <p>Notifications</p>
+                </TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
 
+            {/* Floating Dropdown Card */}
+            {isNotifOpen && (
+              <div className="absolute right-0 mt-2 w-80 bg-card border border-border rounded-xl shadow-xl z-50 p-4 animate-in slide-in-from-top-2 duration-200">
+                <div className="flex items-center justify-between pb-2.5 border-b border-border/50">
+                  <span className="text-xs font-bold text-foreground">Operational Alerts</span>
+                  {notifications.length > 0 && (
+                    <button
+                      onClick={() => setNotifications([])}
+                      className="text-[10px] font-semibold text-muted-foreground hover:text-rose-500 duration-200"
+                    >
+                      Clear All
+                    </button>
+                  )}
+                </div>
+                <div className="mt-2.5 max-h-60 overflow-y-auto space-y-2 pr-1">
+                  {notifications.length === 0 ? (
+                    <p className="text-[11px] text-muted-foreground text-center py-6">No new alerts logged.</p>
+                  ) : (
+                    notifications.map((n) => (
+                      <div
+                        key={n.id}
+                        className="flex flex-col gap-0.5 p-2 bg-muted/20 hover:bg-muted/40 rounded-lg border border-border/30 duration-150 text-left"
+                      >
+                        <p className="text-[11px] font-medium text-foreground leading-tight">{n.message}</p>
+                        <span className="text-[9px] text-muted-foreground font-medium">{n.time}</span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Profile Card */}
           <div className="flex items-center gap-2.5 border-l border-border pl-4">
             <Avatar className="h-9 w-9 border border-border shadow-sm">
               <AvatarImage
-                src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=100&q=80"
+                src="https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=100&q=80"
                 alt="Director Avatar"
               />
-              <AvatarFallback className="font-bold text-sm bg-primary/10 text-primary">YM</AvatarFallback>
+              <AvatarFallback className="font-bold text-sm bg-primary/10 text-primary">YH</AvatarFallback>
             </Avatar>
             <div className="hidden sm:block text-left">
-              <p className="text-xs font-bold text-foreground leading-tight">Yassin Mansour</p>
+              <p className="text-xs font-bold text-foreground leading-tight">Yassine Hamdoune</p>
               <p className="text-[10px] text-muted-foreground leading-none font-medium">Gym Director</p>
             </div>
           </div>
@@ -371,13 +396,10 @@ export default function Home() {
         {/* Stats Cards Section */}
         <DashboardStats members={members} />
 
-        {/* Chart & History Grid */}
+        {/* Chart Section */}
         <div className="grid gap-6 lg:grid-cols-5 items-start">
-          <div className="lg:col-span-3">
-            <RevenueChart />
-          </div>
-          <div className="lg:col-span-2">
-            <MonthlyHistoryTable />
+          <div className="lg:col-span-5">
+            <RevenueChart payments={payments} />
           </div>
         </div>
 
@@ -434,7 +456,11 @@ export default function Home() {
 
         {/* Recent Transactions Section */}
         <div className="pt-4 border-t border-border/40">
-          <RecentPaymentsTable payments={payments} />
+          <RecentPaymentsTable 
+            payments={payments} 
+            onEditPayment={handleEditPayment}
+            onDeletePayment={handleDeletePayment}
+          />
         </div>
 
       </main>
