@@ -1,51 +1,58 @@
 "use client";
 
 import * as React from "react";
-import { Search, Dumbbell, Bell, Trash2 } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import Link from "next/link";
+import { Dumbbell, Bell, LogOut, LayoutDashboard, Database, Loader2 } from "lucide-react";
 import { DashboardStats } from "@/components/DashboardStats";
 import { RevenueChart } from "@/components/RevenueChart";
 import { NewMemberForm } from "@/components/NewMemberForm";
 import { MonthlyPaymentForm } from "@/components/MonthlyPaymentForm";
-import { MembersTable } from "@/components/MembersTable";
-import { RecentPaymentsTable } from "@/components/RecentPaymentsTable";
-import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { 
   getMembers, 
   getPayments, 
   insertMember, 
   updateMemberDetails, 
-  deleteMemberRecord, 
-  processMonthlyPayment,
-  updatePaymentRecord,
-  deletePaymentRecord
+  processMonthlyPayment 
 } from "@/lib/db";
 import { calculateExpirationDate, getBillingMonthString } from "@/lib/utils";
 
-const initialMembers = [];
+function DashboardContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const editMemberId = searchParams.get("editMemberId");
+  const payMemberId = searchParams.get("payMemberId");
 
-const initialPayments = [];
-
-export default function Home() {
-  const [members, setMembers] = React.useState(initialMembers);
-  const [payments, setPayments] = React.useState(initialPayments);
-  const [searchQuery, setSearchQuery] = React.useState("");
+  const [isAuthenticated, setIsAuthenticated] = React.useState(false);
+  const [members, setMembers] = React.useState([]);
+  const [payments, setPayments] = React.useState([]);
   const [editingMember, setEditingMember] = React.useState(null);
-
-  // Connection/offline fallback states
   const [isLoading, setIsLoading] = React.useState(true);
   const [dbError, setDbError] = React.useState(null);
 
-  // Operational notification alerts
+  // References for smooth scrolling
+  const registerFormRef = React.useRef(null);
+  const paymentFormRef = React.useRef(null);
+
+  // Notification state
   const [notifications, setNotifications] = React.useState([
-    { id: 1, message: "Operational Terminal Initialized.", time: "Just now", read: false }
+    { id: 1, message: "Dashboard terminal online.", time: "Just now", read: false }
   ]);
   const [isNotifOpen, setIsNotifOpen] = React.useState(false);
+  const [isLogoutConfirmOpen, setIsLogoutConfirmOpen] = React.useState(false);
 
-  // Delete confirmation overlay state
-  const [deleteConfirm, setDeleteConfirm] = React.useState({ isOpen: false, type: "", id: null, title: "" });
+  // Auth Protection
+  React.useEffect(() => {
+    const session = sessionStorage.getItem("admin_session");
+    if (!session) {
+      router.push("/login");
+    } else {
+      setIsAuthenticated(true);
+    }
+  }, [router]);
 
   const addNotification = React.useCallback((message) => {
     const timeString = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -55,11 +62,6 @@ export default function Home() {
     ]);
   }, []);
 
-  // References for smooth scrolling
-  const registerFormRef = React.useRef(null);
-  const paymentFormRef = React.useRef(null);
-
-  // Refresh data from Supabase
   const refreshData = React.useCallback(async () => {
     try {
       setIsLoading(true);
@@ -81,34 +83,53 @@ export default function Home() {
       setPayments(paymentsData);
       setDbError(null);
     } catch (err) {
-      console.warn("Supabase fetch failed, fallback to local mock state:", err.message);
-      setDbError("Database offline. Displaying local mock files.");
+      console.warn("Supabase fetch failed, fallback to local state:", err.message);
+      setDbError("Database offline.");
     } finally {
       setIsLoading(false);
     }
   }, []);
 
   React.useEffect(() => {
-    refreshData();
-  }, [refreshData]);
+    if (isAuthenticated) {
+      refreshData();
+    }
+  }, [isAuthenticated, refreshData]);
 
-  // Filter members list based on query
-  const filteredMembers = React.useMemo(() => {
-    const query = searchQuery.toLowerCase();
-    return members.filter(
-      (m) =>
-        m.name.toLowerCase().includes(query) ||
-        m.location.toLowerCase().includes(query) ||
-        m.phone.toLowerCase().includes(query)
-    );
-  }, [members, searchQuery]);
+  // Listen to query parameters for actions
+  React.useEffect(() => {
+    if (editMemberId && members.length > 0) {
+      const match = members.find((m) => m.id.toString() === editMemberId);
+      if (match) {
+        setEditingMember(match);
+        setTimeout(() => {
+          registerFormRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+        }, 100);
+      }
+    }
+  }, [editMemberId, members]);
 
-  // Handle save member (Add or Edit)
+  React.useEffect(() => {
+    if (payMemberId && members.length > 0) {
+      setTimeout(() => {
+        paymentFormRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+        const selectEl = document.getElementById("pay-member");
+        if (selectEl) {
+          selectEl.value = payMemberId;
+          selectEl.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+      }, 100);
+    }
+  }, [payMemberId, members]);
+
+  // Form Handlers
   const handleSaveMember = async (memberData) => {
     try {
       if (editingMember) {
         await updateMemberDetails(editingMember.id, memberData);
         addNotification(`Updated member: ${memberData.name}`);
+        // Clear params URL on edit complete
+        router.replace("/");
       } else {
         await insertMember(memberData);
         addNotification(`Registered member: ${memberData.name}`);
@@ -117,7 +138,6 @@ export default function Home() {
       await refreshData();
     } catch (err) {
       console.warn("Supabase write failed, syncing locally:", err);
-      // Fallback local update
       if (editingMember) {
         setMembers((prev) =>
           prev.map((m) =>
@@ -132,6 +152,7 @@ export default function Home() {
         );
         setEditingMember(null);
         addNotification(`Updated member (Offline): ${memberData.name}`);
+        router.replace("/");
       } else {
         const newId = Date.now();
         const expirationDate = calculateExpirationDate(memberData.paymentDate);
@@ -143,7 +164,6 @@ export default function Home() {
         };
         setMembers((prev) => [newMember, ...prev]);
 
-        // Add to recent payments ledger
         const newPayment = {
           id: `TXN-${Math.floor(1000 + Math.random() * 9000)}`,
           memberName: memberData.name,
@@ -151,6 +171,7 @@ export default function Home() {
           amount: memberData.price,
           month: getBillingMonthString(memberData.paymentDate),
           status: "Cleared",
+          memberId: newId,
         };
         setPayments((prev) => [newPayment, ...prev]);
         addNotification(`Registered member (Offline): ${memberData.name}`);
@@ -158,7 +179,6 @@ export default function Home() {
     }
   };
 
-  // Handle confirm monthly payment
   const handleConfirmPayment = async (paymentDetails) => {
     try {
       await processMonthlyPayment(
@@ -168,15 +188,14 @@ export default function Home() {
       );
       addNotification(`Processed payment: ${paymentDetails.amount} DH`);
       await refreshData();
+      router.replace("/");
     } catch (err) {
       console.warn("Supabase payment processing failed, syncing locally:", err);
-      // Fallback local update
       const targetMember = members.find((m) => m.id === paymentDetails.memberId);
       if (!targetMember) return;
 
       const expirationDate = calculateExpirationDate(paymentDetails.paymentDate);
 
-      // Update member details
       setMembers((prev) =>
         prev.map((m) =>
           m.id === paymentDetails.memberId
@@ -191,7 +210,6 @@ export default function Home() {
         )
       );
 
-      // Log payment transaction
       const newTxn = {
         id: `TXN-${Math.floor(1000 + Math.random() * 9000)}`,
         memberName: targetMember.name,
@@ -199,94 +217,31 @@ export default function Home() {
         amount: paymentDetails.amount,
         month: getBillingMonthString(paymentDetails.paymentDate),
         status: "Cleared",
+        memberId: targetMember.id,
       };
       setPayments((prev) => [newTxn, ...prev]);
       addNotification(`Processed payment (Offline): ${paymentDetails.amount} DH`);
+      router.replace("/");
     }
   };
 
-  // Trigger edit profile & scroll to card
-  const handleEditTrigger = (member) => {
-    setEditingMember(member);
-    registerFormRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-  };
-
-  // Delete member file
-  const handleDeleteMember = async (id) => {
-    try {
-      const target = members.find(m => m.id === id);
-      const name = target ? target.name : "Member";
-      await deleteMemberRecord(id);
-      if (editingMember && editingMember.id === id) {
-        setEditingMember(null);
-      }
-      addNotification(`Deleted member: ${name}`);
-      await refreshData();
-    } catch (err) {
-      console.warn("Supabase deletion failed, syncing locally:", err);
-      // Fallback local delete
-      setMembers((prev) => prev.filter((m) => m.id !== id));
-      if (editingMember && editingMember.id === id) {
-        setEditingMember(null);
-      }
-      addNotification("Deleted member (Offline).");
-    }
-  };
-
-  // Cancel edit mode
   const handleCancelEdit = () => {
     setEditingMember(null);
+    router.replace("/");
   };
 
-  // Trigger quick payment scroll
-  const handlePaymentTrigger = (memberId) => {
-    paymentFormRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-    const selectEl = document.getElementById("pay-member");
-    if (selectEl) {
-      selectEl.value = memberId.toString();
-      selectEl.dispatchEvent(new Event("change", { bubbles: true }));
-    }
+  const handleLogout = () => {
+    sessionStorage.removeItem("admin_session");
+    router.push("/login");
   };
 
-  // Handle edit payment transaction
-  const handleEditPayment = async (id, paymentDetails) => {
-    try {
-      await updatePaymentRecord(id, paymentDetails);
-      addNotification(`Updated payment transaction: ${paymentDetails.amount} DH`);
-      await refreshData();
-    } catch (err) {
-      console.warn("Supabase payment update failed, fallback to local state:", err);
-      // Fallback local update
-      setPayments((prev) =>
-        prev.map((p) =>
-          p.id === id
-            ? {
-                ...p,
-                paymentDate: paymentDetails.paymentDate,
-                amount: paymentDetails.amount,
-                month: getBillingMonthString(paymentDetails.paymentDate),
-                status: paymentDetails.status,
-              }
-            : p
-        )
-      );
-      addNotification(`Updated payment transaction (Offline): ${paymentDetails.amount} DH`);
-    }
-  };
-
-  // Handle delete payment transaction
-  const handleDeletePayment = async (id) => {
-    try {
-      await deletePaymentRecord(id);
-      addNotification("Deleted payment transaction log.");
-      await refreshData();
-    } catch (err) {
-      console.warn("Supabase payment deletion failed, fallback to local state:", err);
-      // Fallback local delete
-      setPayments((prev) => prev.filter((p) => p.id !== id));
-      addNotification("Deleted payment transaction log (Offline).");
-    }
-  };
+  if (!isAuthenticated) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-background">
+        <Dumbbell className="h-8 w-8 text-primary animate-bounce" />
+      </div>
+    );
+  }
 
   const unreadCount = notifications.filter((n) => !n.read).length;
 
@@ -294,19 +249,37 @@ export default function Home() {
     <div className="flex-1 flex flex-col min-h-screen bg-background/50">
       {/* Top Navbar */}
       <header className="h-16 border-b border-border bg-card flex items-center justify-between px-6 md:px-8 sticky top-0 z-40">
-        <div className="flex items-center gap-3">
-          <div className="h-9 w-9 rounded-lg bg-primary flex items-center justify-center text-primary-foreground shadow-sm shadow-primary/30 shrink-0">
-            <Dumbbell className="h-5 w-5" />
-          </div>
-          <div>
+        <div className="flex items-center gap-6">
+          <div className="flex items-center gap-3">
+            <div className="h-9 w-9 rounded-lg bg-primary flex items-center justify-center text-primary-foreground shadow-sm shadow-primary/30 shrink-0">
+              <Dumbbell className="h-5 w-5" />
+            </div>
             <span className="font-bold text-lg tracking-tight text-foreground">
               Atlas<span className="text-primary">Gym</span>
             </span>
           </div>
+
+          {/* Navigation Links */}
+          <nav className="hidden md:flex items-center gap-1.5 border-l border-border pl-6">
+            <Link
+              href="/"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-primary bg-primary/10 border border-primary/10 duration-200"
+            >
+              <LayoutDashboard className="h-3.5 w-3.5" />
+              Dashboard
+            </Link>
+            <Link
+              href="/directory"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-muted-foreground hover:text-foreground hover:bg-muted/40 duration-200"
+            >
+              <Database className="h-3.5 w-3.5" />
+              Members & Ledger
+            </Link>
+          </nav>
         </div>
 
         <div className="flex items-center gap-4">
-          {/* Notifications Trigger & Dropdown */}
+          {/* Notifications Trigger */}
           <div className="relative">
             <TooltipProvider>
               <Tooltip>
@@ -314,7 +287,6 @@ export default function Home() {
                   <Button
                     onClick={() => {
                       setIsNotifOpen(!isNotifOpen);
-                      // Clear unread count when opened
                       setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
                     }}
                     variant="outline"
@@ -335,7 +307,7 @@ export default function Home() {
               </Tooltip>
             </TooltipProvider>
 
-            {/* Floating Dropdown Card */}
+            {/* Notification List Dropdown */}
             {isNotifOpen && (
               <div className="absolute right-0 mt-2 w-80 bg-card border border-border rounded-xl shadow-xl z-50 p-4 animate-in slide-in-from-top-2 duration-200">
                 <div className="flex items-center justify-between pb-2.5 border-b border-border/50">
@@ -368,7 +340,7 @@ export default function Home() {
             )}
           </div>
 
-          {/* Profile Card */}
+          {/* Profile Details */}
           <div className="flex items-center gap-2.5 border-l border-border pl-4">
             <Avatar className="h-9 w-9 border border-border shadow-sm">
               <AvatarImage
@@ -381,6 +353,23 @@ export default function Home() {
               <p className="text-xs font-bold text-foreground leading-tight">Yassine Hamdoune</p>
               <p className="text-[10px] text-muted-foreground leading-none font-medium">Gym Director</p>
             </div>
+            <TooltipProvider>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    onClick={() => setIsLogoutConfirmOpen(true)}
+                    variant="ghost"
+                    size="icon"
+                    className="h-8 w-8 text-muted-foreground hover:text-rose-500 rounded-lg hover:bg-rose-500/5 duration-200 ml-1"
+                  >
+                    <LogOut className="h-4 w-4" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>
+                  <p>Logout Session</p>
+                </TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
           </div>
         </div>
       </header>
@@ -392,8 +381,24 @@ export default function Home() {
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-bold tracking-tight text-foreground">Operational Terminal</h1>
           <p className="text-sm text-muted-foreground">
-            Complete management terminal for subscriber status, revenue collection, and chronological payments logging.
+            Complete management terminal for subscriber status, revenue collection, and analytics.
           </p>
+        </div>
+
+        {/* Mobile Navigation Navigation tabs */}
+        <div className="flex md:hidden items-center gap-2 pb-2">
+          <Link
+            href="/"
+            className="flex-1 text-center py-2 bg-primary/10 border border-primary/20 text-xs font-bold text-primary rounded-lg duration-200"
+          >
+            Dashboard
+          </Link>
+          <Link
+            href="/directory"
+            className="flex-1 text-center py-2 bg-muted/30 border border-border text-xs font-bold text-muted-foreground rounded-lg duration-200"
+          >
+            Directory
+          </Link>
         </div>
 
         {/* Stats Cards Section */}
@@ -426,95 +431,55 @@ export default function Home() {
           </div>
         </div>
 
-        {/* Members Directory Section */}
-        <div className="space-y-4 pt-4 border-t border-border/40">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <h2 className="text-lg font-bold text-foreground">Members Directory</h2>
-              <span className="text-xs font-semibold text-muted-foreground bg-muted px-2.5 py-0.5 rounded-full border border-border/50">
-                {filteredMembers.length} active records
-              </span>
-            </div>
-            
-            {/* Search Input bar */}
-            <div className="relative w-full sm:w-64">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-              <Input
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search by name, location..."
-                className="pl-9 h-9 bg-card shadow-sm border-border"
-              />
-            </div>
-          </div>
-
-          {/* Members Table */}
-          <MembersTable
-            filteredMembers={filteredMembers}
-            onEdit={handleEditTrigger}
-            onDelete={(id) => setDeleteConfirm({ isOpen: true, type: "member", id, title: "Delete Gym Member" })}
-            onPayment={handlePaymentTrigger}
-          />
-        </div>
-
-        {/* Recent Transactions Section */}
-        <div className="pt-4 border-t border-border/40">
-          <RecentPaymentsTable 
-            payments={payments} 
-            onEditPayment={handleEditPayment}
-            onDeletePayment={(id) => setDeleteConfirm({ isOpen: true, type: "payment", id, title: "Delete Payment Transaction" })}
-          />
-        </div>
-
       </main>
 
-      {/* Custom Delete Confirmation Modal */}
-      {deleteConfirm.isOpen && (
+      {/* Custom Logout Confirmation Modal */}
+      {isLogoutConfirmOpen && (
         <div className="fixed inset-0 bg-background/80 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="bg-card border border-border/80 w-full max-w-md rounded-2xl shadow-2xl p-6 space-y-6 animate-in zoom-in-95 duration-200">
-            {/* Header / Warning Icon */}
+          <div className="bg-card border border-border/80 w-full max-w-sm rounded-2xl shadow-2xl p-6 space-y-6 animate-in zoom-in-95 duration-200">
             <div className="flex items-start gap-4">
-              <div className="h-10 w-10 rounded-full bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-500 shrink-0">
-                <Trash2 className="h-5 w-5" />
+              <div className="h-10 w-10 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center text-primary shrink-0">
+                <LogOut className="h-5 w-5" />
               </div>
               <div className="space-y-1.5 text-left">
-                <h3 className="text-base font-bold text-foreground">{deleteConfirm.title}</h3>
+                <h3 className="text-base font-bold text-foreground">Sign Out Session</h3>
                 <p className="text-xs text-muted-foreground leading-relaxed">
-                  This action is irreversible and will permanently purge this record from your database ledger. Are you sure you want to proceed?
+                  Are you sure you want to end your active session and sign out of the operational controls?
                 </p>
               </div>
             </div>
 
-            {/* Buttons */}
             <div className="flex items-center justify-end gap-3 pt-2 border-t border-border/40">
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => setDeleteConfirm({ isOpen: false, type: "", id: null, title: "" })}
+                onClick={() => setIsLogoutConfirmOpen(false)}
                 className="text-xs font-semibold px-4 h-9 border-border bg-background hover:bg-muted/50 text-foreground rounded-lg"
               >
                 Cancel
               </Button>
               <Button
-                variant="destructive"
-                size="sm"
-                onClick={async () => {
-                  const { type, id } = deleteConfirm;
-                  setDeleteConfirm({ isOpen: false, type: "", id: null, title: "" });
-                  if (type === "member") {
-                    await handleDeleteMember(id);
-                  } else if (type === "payment") {
-                    await handleDeletePayment(id);
-                  }
-                }}
-                className="text-xs font-bold px-4 h-9 bg-rose-600 hover:bg-rose-500 text-rose-50 rounded-lg shadow-sm shadow-rose-600/20"
+                onClick={handleLogout}
+                className="text-xs font-bold px-4 h-9 bg-primary hover:bg-primary/95 text-primary-foreground rounded-lg shadow-sm shadow-primary/20"
               >
-                Permanently Delete
+                Sign Out
               </Button>
             </div>
           </div>
         </div>
       )}
     </div>
+  );
+}
+
+export default function Home() {
+  return (
+    <React.Suspense fallback={
+      <div className="flex h-screen items-center justify-center bg-background">
+        <Loader2 className="h-8 w-8 text-primary animate-spin" />
+      </div>
+    }>
+      <DashboardContent />
+    </React.Suspense>
   );
 }

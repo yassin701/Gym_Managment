@@ -3,6 +3,7 @@ import { CreditCard, ShieldAlert } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { getBillingMonthString } from "@/lib/utils";
 
 export function MonthlyPaymentForm({ members, onConfirm }) {
   const [selectedId, setSelectedId] = React.useState("");
