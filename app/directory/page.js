@@ -46,13 +46,40 @@ export default function Directory() {
     }
   }, [router]);
 
+  const playNotificationSound = React.useCallback(() => {
+    try {
+      const AudioContext = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContext) return;
+      const ctx = new AudioContext();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+
+      osc.type = "sine";
+      const now = ctx.currentTime;
+      osc.frequency.setValueAtTime(520, now);
+      osc.frequency.exponentialRampToValueAtTime(880, now + 0.15);
+
+      gain.gain.setValueAtTime(0.15, now);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.4);
+
+      osc.start(now);
+      osc.stop(now + 0.4);
+    } catch (e) {
+      console.warn("Audio playback blocked or unsupported:", e);
+    }
+  }, []);
+
   const addNotification = React.useCallback((message) => {
     const timeString = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     setNotifications((prev) => [
       { id: Date.now(), message, time: timeString, read: false },
       ...prev
     ]);
-  }, []);
+    playNotificationSound();
+  }, [playNotificationSound]);
 
   const refreshData = React.useCallback(async () => {
     try {
@@ -239,7 +266,7 @@ export default function Directory() {
 
             {/* Floating Dropdown Card */}
             {isNotifOpen && (
-              <div className="absolute right-0 mt-2 w-80 bg-card border border-border rounded-xl shadow-xl z-50 p-4 animate-in slide-in-from-top-2 duration-200">
+              <div className="absolute right-[-16px] sm:right-0 mt-2 w-[calc(100vw-2rem)] sm:w-80 bg-card border border-border rounded-xl shadow-xl z-50 p-4 animate-in slide-in-from-top-2 duration-200">
                 <div className="flex items-center justify-between pb-2.5 border-b border-border/50">
                   <span className="text-xs font-bold text-foreground">Operational Alerts</span>
                   {notifications.length > 0 && (

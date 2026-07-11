@@ -47,13 +47,13 @@ export function RevenueChart({ payments = [] }) {
       
       <CardContent className="pt-6">
         {/* Bars Container */}
-        <div className="flex items-end justify-between h-56 pt-6 px-1 sm:px-4 overflow-x-auto gap-2">
+        <div className="flex items-end justify-between h-56 pt-6 px-1 sm:px-4 overflow-x-auto gap-1 xs:gap-1.5 sm:gap-2 no-scrollbar">
           {revenueData.map((data) => {
             const heightPercentage = (data.revenue / maxRevenue) * 100;
             return (
-              <div key={data.month} className="flex flex-col items-center gap-3 min-w-[32px] sm:min-w-[40px] group cursor-pointer">
+              <div key={data.month} className="flex flex-col items-center gap-2.5 min-w-[20px] xs:min-w-[28px] sm:min-w-[40px] group cursor-pointer">
                 {/* Visual Bar element */}
-                <div className="relative w-6 sm:w-8 bg-muted/65 rounded-md overflow-hidden h-40 flex items-end">
+                <div className="relative w-4 xs:w-5 sm:w-8 bg-muted/65 rounded-md overflow-hidden h-40 flex items-end">
                   <div
                     style={{ height: `${heightPercentage}%` }}
                     className="w-full bg-gradient-to-t from-primary/80 to-primary rounded-t-sm group-hover:from-primary group-hover:to-primary/90 transition-all duration-300 relative"
@@ -66,7 +66,7 @@ export function RevenueChart({ payments = [] }) {
                 </div>
                 
                 {/* Month Name */}
-                <span className="text-[10px] sm:text-xs font-bold text-muted-foreground group-hover:text-foreground transition-colors duration-200">
+                <span className="text-[9px] xs:text-[10px] sm:text-xs font-bold text-muted-foreground group-hover:text-foreground transition-colors duration-200">
                   {data.month}
                 </span>
               </div>
