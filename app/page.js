@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Search, Dumbbell, Bell } from "lucide-react";
+import { Search, Dumbbell, Bell, Trash2 } from "lucide-react";
 import { DashboardStats } from "@/components/DashboardStats";
 import { RevenueChart } from "@/components/RevenueChart";
 import { NewMemberForm } from "@/components/NewMemberForm";
@@ -43,6 +43,9 @@ export default function Home() {
     { id: 1, message: "Operational Terminal Initialized.", time: "Just now", read: false }
   ]);
   const [isNotifOpen, setIsNotifOpen] = React.useState(false);
+
+  // Delete confirmation overlay state
+  const [deleteConfirm, setDeleteConfirm] = React.useState({ isOpen: false, type: "", id: null, title: "" });
 
   const addNotification = React.useCallback((message) => {
     const timeString = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -449,7 +452,7 @@ export default function Home() {
           <MembersTable
             filteredMembers={filteredMembers}
             onEdit={handleEditTrigger}
-            onDelete={handleDeleteMember}
+            onDelete={(id) => setDeleteConfirm({ isOpen: true, type: "member", id, title: "Delete Gym Member" })}
             onPayment={handlePaymentTrigger}
           />
         </div>
@@ -459,11 +462,59 @@ export default function Home() {
           <RecentPaymentsTable 
             payments={payments} 
             onEditPayment={handleEditPayment}
-            onDeletePayment={handleDeletePayment}
+            onDeletePayment={(id) => setDeleteConfirm({ isOpen: true, type: "payment", id, title: "Delete Payment Transaction" })}
           />
         </div>
 
       </main>
+
+      {/* Custom Delete Confirmation Modal */}
+      {deleteConfirm.isOpen && (
+        <div className="fixed inset-0 bg-background/80 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-in fade-in duration-200">
+          <div className="bg-card border border-border/80 w-full max-w-md rounded-2xl shadow-2xl p-6 space-y-6 animate-in zoom-in-95 duration-200">
+            {/* Header / Warning Icon */}
+            <div className="flex items-start gap-4">
+              <div className="h-10 w-10 rounded-full bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-500 shrink-0">
+                <Trash2 className="h-5 w-5" />
+              </div>
+              <div className="space-y-1.5 text-left">
+                <h3 className="text-base font-bold text-foreground">{deleteConfirm.title}</h3>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  This action is irreversible and will permanently purge this record from your database ledger. Are you sure you want to proceed?
+                </p>
+              </div>
+            </div>
+
+            {/* Buttons */}
+            <div className="flex items-center justify-end gap-3 pt-2 border-t border-border/40">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setDeleteConfirm({ isOpen: false, type: "", id: null, title: "" })}
+                className="text-xs font-semibold px-4 h-9 border-border bg-background hover:bg-muted/50 text-foreground rounded-lg"
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                size="sm"
+                onClick={async () => {
+                  const { type, id } = deleteConfirm;
+                  setDeleteConfirm({ isOpen: false, type: "", id: null, title: "" });
+                  if (type === "member") {
+                    await handleDeleteMember(id);
+                  } else if (type === "payment") {
+                    await handleDeletePayment(id);
+                  }
+                }}
+                className="text-xs font-bold px-4 h-9 bg-rose-600 hover:bg-rose-500 text-rose-50 rounded-lg shadow-sm shadow-rose-600/20"
+              >
+                Permanently Delete
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

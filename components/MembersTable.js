@@ -148,11 +148,7 @@ export function MembersTable({ filteredMembers, onEdit, onDelete, onPayment }) {
                         <Tooltip>
                           <TooltipTrigger asChild>
                             <Button
-                              onClick={() => {
-                                if (confirm(`Are you sure you want to delete ${member.name}?`)) {
-                                  onDelete(member.id);
-                                }
-                              }}
+                              onClick={() => onDelete(member.id)}
                               variant="outline"
                               size="icon"
                               className="h-8 w-8 text-rose-600 hover:text-rose-700 hover:bg-rose-50 border-border shadow-sm active:scale-95 duration-100"
