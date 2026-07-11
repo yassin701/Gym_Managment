@@ -2,23 +2,30 @@ import * as React from "react";
 import { TrendingUp, Landmark } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
-const mockRevenueData = [
-  { month: "Jan", revenue: 12000, label: "12,000 DH" },
-  { month: "Feb", revenue: 14000, label: "14,000 DH" },
-  { month: "Mar", revenue: 13500, label: "13,500 DH" },
-  { month: "Apr", revenue: 15800, label: "15,800 DH" },
-  { month: "May", revenue: 16200, label: "16,200 DH" },
-  { month: "Jun", revenue: 18000, label: "18,000 DH" },
-  { month: "Jul", revenue: 17500, label: "17,500 DH" },
-  { month: "Aug", revenue: 19000, label: "19,000 DH" },
-  { month: "Sep", revenue: 21000, label: "21,000 DH" },
-  { month: "Oct", revenue: 20500, label: "20,500 DH" },
-  { month: "Nov", revenue: 22000, label: "22,000 DH" },
-  { month: "Dec", revenue: 24500, label: "24,500 DH" },
-];
+export function RevenueChart({ payments = [] }) {
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  
+  // Calculate dynamic monthly revenue totals
+  const revenueData = months.map((m, index) => {
+    const monthTotal = payments.reduce((acc, p) => {
+      if (!p.paymentDate) return acc;
+      const date = new Date(p.paymentDate);
+      if (isNaN(date.getTime())) return acc;
+      if (date.getMonth() === index) {
+        return acc + Number(p.amount);
+      }
+      return acc;
+    }, 0);
 
-export function RevenueChart() {
-  const maxRevenue = Math.max(...mockRevenueData.map((d) => d.revenue));
+    return {
+      month: m,
+      revenue: monthTotal,
+      label: `${monthTotal.toLocaleString()} DH`,
+    };
+  });
+
+  const maxRevenue = Math.max(...revenueData.map((d) => d.revenue), 1000);
+  const totalRevenue = revenueData.reduce((acc, d) => acc + d.revenue, 0);
 
   return (
     <Card className="hover:shadow-md transition-shadow duration-300">
@@ -34,14 +41,14 @@ export function RevenueChart() {
         </div>
         <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-600 bg-emerald-500/10 px-2.5 py-1 rounded-lg border border-emerald-500/20">
           <TrendingUp className="h-3.5 w-3.5" />
-          +20.4% YoY
+          Total: {totalRevenue.toLocaleString()} DH
         </div>
       </CardHeader>
       
       <CardContent className="pt-6">
         {/* Bars Container */}
         <div className="flex items-end justify-between h-56 pt-6 px-1 sm:px-4 overflow-x-auto gap-2">
-          {mockRevenueData.map((data) => {
+          {revenueData.map((data) => {
             const heightPercentage = (data.revenue / maxRevenue) * 100;
             return (
               <div key={data.month} className="flex flex-col items-center gap-3 min-w-[32px] sm:min-w-[40px] group cursor-pointer">
@@ -70,4 +77,5 @@ export function RevenueChart() {
     </Card>
   );
 }
+
 export default RevenueChart;
